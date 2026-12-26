@@ -1,69 +1,27 @@
-$input v_clipPosition, v_color0, v_fog, v_light, v_texcoord0, v_worldPos
+$input v_worldPos, v_normal, v_texcoord0, v_color0
 
 #include <bgfx_shader.sh>
-#include <MinecraftRenderer.Materials/ActorUtil.dragonh>
-#include <MinecraftRenderer.Materials/FogUtil.dragonh>
-#include <MinecraftRenderer.Materials/DitherUtil.dragonh>
 
-uniform vec4 ColorBased;
-uniform vec4 ChangeColor;
-uniform vec4 UseAlphaRewrite;
-uniform vec4 TintedAlphaTestEnabled;
-uniform vec4 MatColor;
-uniform vec4 OverlayColor;
-uniform vec4 TileLightColor;
-uniform vec4 MultiplicativeTintColor;
-uniform vec4 ActorFPEpsilon;
-uniform vec4 HudOpacity;
-uniform vec4 DitherParams;
-uniform vec4 DitherParams2[3];
-uniform vec4 DitheringEnabledToggle;
+#define SUN_INTENSITY    1.2
+#define AMBIENT_STRENGTH 0.35
 
-SAMPLER2D_AUTOREG(s_MatTexture);
-SAMPLER2D_AUTOREG(s_MatTexture1);
+void main()
+{
+    vec3 n = normalize(v_normal);
+    vec3 sunDir = normalize(u_sunDirection);
 
-void main() {
-#if defined(DEPTH_ONLY) || defined(DEPTH_ONLY_OPAQUE) || defined(DEPTH_ONLY_ALPHA_TEST)
-    gl_FragColor = vec4_splat(0.0);
-    return;
-#else
+    // 定向太阳光照
+    float ndotl = max(dot(n, sunDir), 0.0);
 
-    vec4 albedo = getActorAlbedoNoColorChange(v_texcoord0, s_MatTexture, s_MatTexture1, MatColor);
+    // 阴影采样（函数名需通过 interface 确认）
+    // float shadow = sampleShadowMap(v_worldPos);
+    // shadow = smoothstep(0.35, 0.65, shadow);
 
-    bool ditherDiscard = false;
-    if (DitheringEnabledToggle.x != 0.0) {
-        vec3 camPos = mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-        ditherDiscard = evaluateDitherDiscard(v_clipPosition, v_worldPos, camPos, u_view, DitherParams, DitherParams2[0]);
-    }
+    vec3 directLight = vec3(1.0, 0.95, 0.85) * ndotl * SUN_INTENSITY;
+    vec3 ambient = vec3(0.4, 0.5, 0.65) * AMBIENT_STRENGTH;
 
-#if defined(ALPHA_TEST)
-    float alpha = mix(albedo.a, albedo.a * OverlayColor.a, TintedAlphaTestEnabled.x);
-    if (ditherDiscard || shouldDiscard(albedo.rgb, alpha, ActorFPEpsilon.x)) {
-        discard;
-    }
-#endif
+    vec3 texColor = texture2D(s_Texture0, v_texcoord0).rgb;
+    vec3 color = texColor * (directLight + ambient);
 
-#if defined(CHANGE_COLOR_MULTI)
-    albedo = applyMultiColorChange(albedo, ChangeColor.rgb, MultiplicativeTintColor.rgb);
-#elif defined(CHANGE_COLOR)
-    albedo = applyColorChange(albedo, ChangeColor, albedo.a);
-    albedo.a *= ChangeColor.a;
-#endif
-
-#if defined(ALPHA_TEST)
-    albedo.a = max(UseAlphaRewrite.x, albedo.a);
-#endif
-
-    albedo = applyActorDiffuse(albedo, v_color0.rgb, v_light, ColorBased.x, OverlayColor);
-
-#if defined(TRANSPARENT)
-    albedo = applyHudOpacity(albedo, HudOpacity.x);
-    if (ditherDiscard) {
-        albedo.a = 0.0;
-    }
-#endif
-
-    albedo.rgb = applyFog(albedo.rgb, v_fog.rgb, v_fog.a);
-    gl_FragColor = albedo;
-#endif
+    gl_FragColor = vec4(color, 1.0);
 }
